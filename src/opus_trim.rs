@@ -38,7 +38,11 @@ fn valid(granule: i64) -> bool {
 /// page, whose granule excludes its padding.
 pub(crate) fn begin_page(end: &mut Option<i64>, granule: i64, eos: bool, packets: &[Vec<u8>]) {
     if !packets.is_empty() && end.is_none() && valid(granule) && !eos {
-        let total: i64 = packets.iter().filter_map(|p| duration(p)).map(i64::from).sum();
+        let total: i64 = packets
+            .iter()
+            .filter_map(|p| duration(p))
+            .map(i64::from)
+            .sum();
         *end = Some(granule - total);
     }
 }
@@ -62,11 +66,16 @@ pub(crate) fn packet(
     *end = start.map(|s| s.saturating_add(duration));
     let skip = if first { u32::from(pre_skip) } else { 0 };
     let padding = match *end {
-        Some(packet_end) if eos && valid(granule) => packet_end.saturating_sub(granule).min(duration).max(0),
+        Some(packet_end) if eos && valid(granule) => {
+            packet_end.saturating_sub(granule).min(duration).max(0)
+        }
         _ => 0,
     };
-    let trim = (skip > 0 || padding > 0)
-        .then_some(AudioTrim { skip_samples: skip, discard_padding: padding as u32, sample_rate: 48_000 });
+    let trim = (skip > 0 || padding > 0).then_some(AudioTrim {
+        skip_samples: skip,
+        discard_padding: padding as u32,
+        sample_rate: 48_000,
+    });
     (pts, trim)
 }
 

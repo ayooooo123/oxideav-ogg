@@ -329,7 +329,10 @@ fn theora_setup_packet() -> Vec<u8> {
 
 /// The three headers each behind a big-endian 16-bit length.
 fn length_prefixed(packets: &[&[u8]]) -> Vec<u8> {
-    packets.iter().flat_map(|p| [&(p.len() as u16).to_be_bytes()[..], p].concat()).collect()
+    packets
+        .iter()
+        .flat_map(|p| [&(p.len() as u16).to_be_bytes()[..], p].concat())
+        .collect()
 }
 
 #[test]
@@ -363,7 +366,10 @@ fn mux_then_demux_theora_splits_three_header_packets() {
              first header packet on the wire is the bare 0x80 'theora' id, i.e. \
              the blob was split into 3 packets rather than muxed as one"
         );
-        assert_eq!(streams[0].params.extradata, ffmpeg, "the three headers, length-prefixed");
+        assert_eq!(
+            streams[0].params.extradata, ffmpeg,
+            "the three headers, length-prefixed"
+        );
 
         let mut pkts = Vec::new();
         while let Ok(p) = demux.next_packet() {

@@ -14,8 +14,10 @@
 
 use std::io::Cursor;
 
-use oxideav_core::{CodecTag, Demuxer, Error, MediaType, NullCodecResolver, Packet, ReadSeek, TimeBase};
-use oxideav_ogg::page::{flags, lace, Page};
+use oxideav_core::{
+    CodecTag, Demuxer, Error, MediaType, NullCodecResolver, Packet, ReadSeek, TimeBase,
+};
+use oxideav_ogg::page::{Page, flags, lace};
 
 fn page(serial: u32, flags_byte: u8, granule: i64, seq: u32, packets: &[&[u8]]) -> Vec<u8> {
     Page {
@@ -112,11 +114,28 @@ fn kate_is_a_subtitle_stream_timed_by_its_granules() {
     assert_eq!(stream.params.media_type, MediaType::Subtitle);
     assert_eq!(stream.params.codec_id.as_str(), "kate");
     assert_eq!(stream.time_base, TimeBase::new(1, 1000));
-    assert_eq!(stream.params.extradata, [id.clone(), comments, regions].concat(), "every header, ID first");
-    assert!(d.metadata().contains(&("encoder".into(), "kateenc".into())), "{:?}", d.metadata());
-    let got: Vec<(Vec<u8>, Option<i64>, bool)> =
-        packets(d.as_mut()).into_iter().map(|p| (p.data, p.pts, p.flags.keyframe)).collect();
-    assert_eq!(got, [(first, Some(500), true), (second, Some(2500), true), (vec![0x7F], Some(5000), true)]);
+    assert_eq!(
+        stream.params.extradata,
+        [id.clone(), comments, regions].concat(),
+        "every header, ID first"
+    );
+    assert!(
+        d.metadata().contains(&("encoder".into(), "kateenc".into())),
+        "{:?}",
+        d.metadata()
+    );
+    let got: Vec<(Vec<u8>, Option<i64>, bool)> = packets(d.as_mut())
+        .into_iter()
+        .map(|p| (p.data, p.pts, p.flags.keyframe))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            (first, Some(500), true),
+            (second, Some(2500), true),
+            (vec![0x7F], Some(5000), true)
+        ]
+    );
 }
 
 #[test]
@@ -125,7 +144,9 @@ fn kate_header_count_comes_from_the_id_header() {
     const SERIAL: u32 = 9;
     let id = kate_id(9);
     let mut bytes = page(SERIAL, flags::FIRST_PAGE, 0, 0, &[&id]);
-    let headers: Vec<Vec<u8>> = (0x81..=0x88).map(|kind| kate_header(kind, &[0, 0])).collect();
+    let headers: Vec<Vec<u8>> = (0x81..=0x88)
+        .map(|kind| kate_header(kind, &[0, 0]))
+        .collect();
     let refs: Vec<&[u8]> = headers.iter().map(Vec::as_slice).collect();
     bytes.extend(page(SERIAL, 0, 0, 1, &refs));
     let event = kate_event(0, 1000, "x");
@@ -169,9 +190,22 @@ fn cmml_is_a_subtitle_stream_timed_by_the_upper_granule_bits() {
     assert_eq!(stream.params.media_type, MediaType::Subtitle);
     assert_eq!(stream.params.codec_id.as_str(), "cmml");
     assert_eq!(stream.time_base, TimeBase::new(1, 1000));
-    assert!(stream.params.extradata.starts_with(&ident), "the ident header first");
-    let got: Vec<(Vec<u8>, Option<i64>)> = packets(d.as_mut()).into_iter().map(|p| (p.data, p.pts)).collect();
-    assert_eq!(got, [(one.to_vec(), Some(1500)), (two.to_vec(), Some(4000)), (end.to_vec(), Some(6000))]);
+    assert!(
+        stream.params.extradata.starts_with(&ident),
+        "the ident header first"
+    );
+    let got: Vec<(Vec<u8>, Option<i64>)> = packets(d.as_mut())
+        .into_iter()
+        .map(|p| (p.data, p.pts))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            (one.to_vec(), Some(1500)),
+            (two.to_vec(), Some(4000)),
+            (end.to_vec(), Some(6000))
+        ]
+    );
 }
 
 /// An OGM stream header (FFmpeg `ogm_header`, type 1): the flavour padded
@@ -207,9 +241,20 @@ fn ogm_text_and_video_streams_follow_ffmpegs_oggparseogm() {
     const VIDEO: u32 = 1;
     // bots01.ogm's text header: time unit 10000, one sample per unit (1 kHz).
     let text_id = ogm_header(b"text", &[0; 4], 10_000, 1, &[0; 12]);
-    let text_comments = [&b"\x03vorbis"[..], &comment_block("fixture", &["LANGUAGE=English"]), &[1]].concat();
+    let text_comments = [
+        &b"\x03vorbis"[..],
+        &comment_block("fixture", &["LANGUAGE=English"]),
+        &[1],
+    ]
+    .concat();
     // 640x480 XVID, time unit 333667 (29.97 fps).
-    let video_id = ogm_header(b"video", b"XVID", 333_667, 1, &[0x80, 2, 0, 0, 0xE0, 1, 0, 0]);
+    let video_id = ogm_header(
+        b"video",
+        b"XVID",
+        333_667,
+        1,
+        &[0x80, 2, 0, 0, 0xE0, 1, 0, 0],
+    );
     let blank = ogm_packet(true, &[0x78, 0x08], b" \0");
     let line = ogm_packet(true, &[0xFF, 0x05], b"Imperial Calendar Year 955\r\n\0");
     let frame = ogm_packet(true, &[], b"VOP");
@@ -232,13 +277,24 @@ fn ogm_text_and_video_streams_follow_ffmpegs_oggparseogm() {
     let (video, text) = (d.streams()[0].clone(), d.streams()[1].clone());
     assert_eq!(video.params.media_type, MediaType::Video);
     assert_eq!(video.params.tag, Some(CodecTag::fourcc(b"XVID")));
-    assert_eq!((video.params.width, video.params.height), (Some(640), Some(480)));
+    assert_eq!(
+        (video.params.width, video.params.height),
+        (Some(640), Some(480))
+    );
     assert_eq!(video.time_base, TimeBase::new(333_667, 10_000_000));
-    assert!(video.params.extradata.is_empty(), "FFmpeg gives OGM video no extradata");
+    assert!(
+        video.params.extradata.is_empty(),
+        "FFmpeg gives OGM video no extradata"
+    );
     assert_eq!(text.params.media_type, MediaType::Subtitle);
     assert_eq!(text.params.codec_id.as_str(), "text");
     assert_eq!(text.time_base, TimeBase::new(1, 1000));
-    assert!(d.metadata().contains(&("language".into(), "English".into())), "{:?}", d.metadata());
+    assert!(
+        d.metadata()
+            .contains(&("language".into(), "English".into())),
+        "{:?}",
+        d.metadata()
+    );
     type Seen = (u32, Vec<u8>, Option<i64>, Option<i64>, bool);
     let got: Vec<Seen> = packets(d.as_mut())
         .into_iter()
@@ -250,7 +306,13 @@ fn ogm_text_and_video_streams_follow_ffmpegs_oggparseogm() {
             (1, b" \0".to_vec(), Some(0), Some(2168), true),
             (0, b"VOP".to_vec(), None, Some(0), true),
             (0, b"P".to_vec(), Some(5), Some(1), false),
-            (1, b"Imperial Calendar Year 955\r\n\0".to_vec(), Some(2168), Some(1535), true),
+            (
+                1,
+                b"Imperial Calendar Year 955\r\n\0".to_vec(),
+                Some(2168),
+                Some(1535),
+                true
+            ),
             (0, b"VOP".to_vec(), Some(6), Some(0), true),
         ]
     );
@@ -262,9 +324,16 @@ fn ogm_headers_end_at_the_first_packet_without_the_header_bit() {
     const SERIAL: u32 = 3;
     let text_id = ogm_header(b"text", &[0; 4], 10_000, 1, &[0; 12]);
     let cue = ogm_packet(true, &[0xE8, 0x03], b"Hi\0");
-    let bytes = [page(SERIAL, flags::FIRST_PAGE, 0, 0, &[&text_id]), page(SERIAL, flags::LAST_PAGE, 0, 1, &[&cue])].concat();
+    let bytes = [
+        page(SERIAL, flags::FIRST_PAGE, 0, 0, &[&text_id]),
+        page(SERIAL, flags::LAST_PAGE, 0, 1, &[&cue]),
+    ]
+    .concat();
     let mut d = open(bytes);
-    let got: Vec<(Vec<u8>, Option<i64>)> = packets(d.as_mut()).into_iter().map(|p| (p.data, p.duration)).collect();
+    let got: Vec<(Vec<u8>, Option<i64>)> = packets(d.as_mut())
+        .into_iter()
+        .map(|p| (p.data, p.duration))
+        .collect();
     assert_eq!(got, [(b"Hi\0".to_vec(), Some(1000))]);
 }
 
@@ -273,7 +342,13 @@ fn ogm_rejects_zero_timing_and_drops_packets_shorter_than_their_length_field() {
     const SERIAL: u32 = 4;
     // time_unit 0: FFmpeg's "Invalid timing values." leaves the stream unusable.
     let broken = ogm_header(b"text", &[0; 4], 0, 1, &[0; 12]);
-    let mut d = open(page(SERIAL, flags::FIRST_PAGE | flags::LAST_PAGE, 0, 0, &[&broken]));
+    let mut d = open(page(
+        SERIAL,
+        flags::FIRST_PAGE | flags::LAST_PAGE,
+        0,
+        0,
+        &[&broken],
+    ));
     assert_eq!(d.streams()[0].params.media_type, MediaType::Unknown);
     assert!(packets(d.as_mut()).is_empty());
 
@@ -297,7 +372,13 @@ fn ogm_rejects_zero_timing_and_drops_packets_shorter_than_their_length_field() {
 /// 3000).
 fn ogm_audio(tag: &[u8; 4], stream: &[u8], cuts: &[usize]) -> Vec<u8> {
     const SERIAL: u32 = 5;
-    let id = ogm_header(b"audio", tag, 10_000_000, 48_000, &[2, 0, 1, 0, 0xC0, 0x5D, 0, 0]);
+    let id = ogm_header(
+        b"audio",
+        tag,
+        10_000_000,
+        48_000,
+        &[2, 0, 1, 0, 0xC0, 0x5D, 0, 0],
+    );
     let mut chunks = Vec::new();
     let mut at = 0;
     for &end in cuts.iter().chain([stream.len()].iter()) {
@@ -317,7 +398,9 @@ fn ogm_audio(tag: &[u8; 4], stream: &[u8], cuts: &[usize]) -> Vec<u8> {
 /// `n` AC-3 frames of 128 bytes (32 kbps at 48 kHz: frmsizecod 0, bsid 8),
 /// frame `i` filled with `i`.
 fn ac3_frames(n: u8) -> Vec<Vec<u8>> {
-    (0..n).map(|i| [&[0x0B, 0x77, 0, 0, 0x00, 0x40][..], &[i; 122]].concat()).collect()
+    (0..n)
+        .map(|i| [&[0x0B, 0x77, 0, 0, 0x00, 0x40][..], &[i; 122]].concat())
+        .collect()
 }
 
 #[test]
@@ -333,9 +416,14 @@ fn ogm_ac3_chunks_play_as_whole_frames_like_ffmpegs_parser() {
     let bytes = ogm_audio(b"2000", &stream[..640 - 30], &[200, 300]);
     let mut d = open(bytes);
     assert_eq!(d.streams()[0].params.media_type, MediaType::Audio);
-    assert_eq!(d.streams()[0].params.tag, Some(CodecTag::wave_format(0x2000)));
-    let got: Vec<(Vec<u8>, Option<i64>, Option<i64>)> =
-        packets(d.as_mut()).into_iter().map(|p| (p.data, p.pts, p.duration)).collect();
+    assert_eq!(
+        d.streams()[0].params.tag,
+        Some(CodecTag::wave_format(0x2000))
+    );
+    let got: Vec<(Vec<u8>, Option<i64>, Option<i64>)> = packets(d.as_mut())
+        .into_iter()
+        .map(|p| (p.data, p.pts, p.duration))
+        .collect();
     let expected: Vec<(Vec<u8>, Option<i64>, Option<i64>)> = vec![
         (frames[0].clone(), None, Some(1536)),
         (frames[1].clone(), None, Some(1536)),
@@ -354,11 +442,17 @@ fn ogm_ac3_chunks_play_as_whole_frames_like_ffmpegs_parser() {
 fn ogm_mpeg_audio_chunks_play_as_whole_frames() {
     // MPEG-1 Layer II, 64 kbps, 48 kHz: 192-byte frames of 1152 samples,
     // after three bytes of junk the parser skips.
-    let frames: Vec<Vec<u8>> = (0..3u8).map(|i| [&[0xFF, 0xFD, 0x44, 0xC0][..], &[i; 188]].concat()).collect();
+    let frames: Vec<Vec<u8>> = (0..3u8)
+        .map(|i| [&[0xFF, 0xFD, 0x44, 0xC0][..], &[i; 188]].concat())
+        .collect();
     let stream = [&[0x00, 0x11, 0x22][..], &frames.concat()].concat();
     let mut d = open(ogm_audio(b"0050", &stream, &[100, 250]));
-    let got: Vec<(Vec<u8>, Option<i64>)> = packets(d.as_mut()).into_iter().map(|p| (p.data, p.duration)).collect();
-    let expected: Vec<(Vec<u8>, Option<i64>)> = frames.into_iter().map(|f| (f, Some(1152))).collect();
+    let got: Vec<(Vec<u8>, Option<i64>)> = packets(d.as_mut())
+        .into_iter()
+        .map(|p| (p.data, p.duration))
+        .collect();
+    let expected: Vec<(Vec<u8>, Option<i64>)> =
+        frames.into_iter().map(|f| (f, Some(1152))).collect();
     assert_eq!(got, expected);
 }
 
@@ -368,5 +462,12 @@ fn ogm_pcm_chunks_pass_through() {
     let stream: Vec<u8> = (0..=255).collect();
     let mut d = open(ogm_audio(b"0001", &stream, &[100, 200]));
     let got: Vec<Vec<u8>> = packets(d.as_mut()).into_iter().map(|p| p.data).collect();
-    assert_eq!(got, [stream[..100].to_vec(), stream[100..200].to_vec(), stream[200..].to_vec()]);
+    assert_eq!(
+        got,
+        [
+            stream[..100].to_vec(),
+            stream[100..200].to_vec(),
+            stream[200..].to_vec()
+        ]
+    );
 }

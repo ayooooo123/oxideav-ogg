@@ -28,7 +28,11 @@ impl Granule {
         };
         let g = granule as u64;
         let base = g.checked_shr(shift).unwrap_or(0);
-        let offset = if kate { g - base.checked_shl(shift).unwrap_or(0) } else { 0 };
+        let offset = if kate {
+            g - base.checked_shl(shift).unwrap_or(0)
+        } else {
+            0
+        };
         base.saturating_add(offset).min(i64::MAX as u64) as i64
     }
 }
@@ -44,7 +48,14 @@ fn rate(num: u64, den: u64) -> Option<TimeBase> {
 /// 24 and 28.
 pub(crate) fn kate(id: &[u8]) -> Option<(TimeBase, Granule)> {
     let id = id.get(..64)?;
-    let le32 = |at: usize| u64::from(u32::from_le_bytes([id[at], id[at + 1], id[at + 2], id[at + 3]]));
+    let le32 = |at: usize| {
+        u64::from(u32::from_le_bytes([
+            id[at],
+            id[at + 1],
+            id[at + 2],
+            id[at + 3],
+        ]))
+    };
     Some((rate(le32(24), le32(28))?, Granule::Kate { shift: id[15] }))
 }
 
@@ -59,7 +70,10 @@ pub(crate) fn kate_headers(id: &[u8]) -> Option<usize> {
 pub(crate) fn cmml(ident: &[u8]) -> Option<(TimeBase, Granule)> {
     let ident = ident.get(..29)?;
     let le64 = |at: usize| u64::from_le_bytes(ident[at..at + 8].try_into().expect("8 bytes"));
-    Some((rate(le64(12), le64(20))?, Granule::Cmml { shift: ident[28] }))
+    Some((
+        rate(le64(12), le64(20))?,
+        Granule::Cmml { shift: ident[28] },
+    ))
 }
 
 #[cfg(test)]

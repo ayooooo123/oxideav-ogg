@@ -9,7 +9,7 @@
 use std::io::Cursor;
 
 use oxideav_core::{AudioTrim, Demuxer, Error, NullCodecResolver, ReadSeek};
-use oxideav_ogg::page::{flags, lace, Page};
+use oxideav_ogg::page::{Page, flags, lace};
 
 const SERIAL: u32 = 0x0F1E_2D3C;
 
@@ -81,25 +81,39 @@ fn trims(d: &mut dyn Demuxer) -> Vec<Option<AudioTrim>> {
 }
 
 fn padding(discard: u32) -> Option<AudioTrim> {
-    Some(AudioTrim { skip_samples: 0, discard_padding: discard, sample_rate: 48_000 })
+    Some(AudioTrim {
+        skip_samples: 0,
+        discard_padding: discard,
+        sample_rate: 48_000,
+    })
 }
 
 /// The first packet's trim: the 312-sample pre-skip.
 fn pre_skip() -> Option<AudioTrim> {
-    Some(AudioTrim { skip_samples: 312, discard_padding: 0, sample_rate: 48_000 })
+    Some(AudioTrim {
+        skip_samples: 312,
+        discard_padding: 0,
+        sample_rate: 48_000,
+    })
 }
 
 #[test]
 fn the_last_packet_carries_the_padding_past_the_final_granule() {
     // The last two packets end at 3192 + 960 and 3192 + 1920; the stream
     // ends at 4512, so 600 samples of the last are padding.
-    assert_eq!(trims(&mut *open(stream(4512))), [pre_skip(), None, None, None, padding(600)]);
+    assert_eq!(
+        trims(&mut *open(stream(4512))),
+        [pre_skip(), None, None, None, padding(600)]
+    );
 }
 
 #[test]
 fn padding_longer_than_a_packet_covers_the_ones_before() {
     // Ending at 4000: 152 samples of the fourth packet, all of the fifth.
-    assert_eq!(trims(&mut *open(stream(4000))), [pre_skip(), None, None, padding(152), padding(960)]);
+    assert_eq!(
+        trims(&mut *open(stream(4000))),
+        [pre_skip(), None, None, padding(152), padding(960)]
+    );
 }
 
 #[test]
@@ -112,13 +126,18 @@ fn packets_start_at_their_granule_less_the_pre_skip() {
         assert_eq!(p.dts, p.pts);
         pts.push(p.pts);
     }
-    assert_eq!(pts, [Some(0), Some(960), Some(1920), Some(2880), Some(3840)]);
+    assert_eq!(
+        pts,
+        [Some(0), Some(960), Some(1920), Some(2880), Some(3840)]
+    );
 }
 
 #[test]
 fn a_seek_counts_the_packets_from_the_landing_page_again() {
     let mut d = open(stream(4512));
-    for _ in 0..5 { d.next_packet().unwrap(); }
+    for _ in 0..5 {
+        d.next_packet().unwrap();
+    }
     assert_eq!(d.packet_metadata().audio_trim, padding(600));
     d.seek_to(0, 0).unwrap();
     assert_eq!(d.packet_metadata().audio_trim, None, "cleared by the seek");
@@ -151,7 +170,9 @@ fn opus_streams_declare_the_48khz_output_rate() {
 #[test]
 fn seeking_onto_the_eos_page_keeps_its_padding() {
     let mut d = open(stream(4512));
-    for _ in 0..5 { d.next_packet().unwrap(); }
+    for _ in 0..5 {
+        d.next_packet().unwrap();
+    }
     assert_eq!(d.seek_to(0, 4200).unwrap(), 4512);
     assert_eq!(d.packet_metadata().audio_trim, None);
     assert_eq!(trims(&mut *d), [None, padding(600)]);
@@ -181,7 +202,13 @@ fn a_chained_opus_link_continues_the_stream() {
             Err(e) => panic!("demux: {e}"),
         }
     }
-    let skip = |n| Some(AudioTrim { skip_samples: n, discard_padding: 0, sample_rate: 48_000 });
+    let skip = |n| {
+        Some(AudioTrim {
+            skip_samples: n,
+            discard_padding: 0,
+            sample_rate: 48_000,
+        })
+    };
     assert_eq!(
         got,
         [

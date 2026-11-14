@@ -1,11 +1,11 @@
+use oxideav_core::{Demuxer, NullCodecResolver, ReadSeek};
+use oxideav_ogg::page::{Page, flags, lace};
 use std::fs::File;
 use std::io::{Cursor, Read, Seek, SeekFrom};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
 use std::path::PathBuf;
 use std::process::Command;
-use oxideav_core::{Demuxer, NullCodecResolver, ReadSeek};
-use oxideav_ogg::page::{flags, lace, Page};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 const SERIAL: u32 = 0x5EED_0B15;
 const OPUS_SERIAL: u32 = 0x0F1E_2D3C;
@@ -29,7 +29,7 @@ struct Bits {
 impl Bits {
     fn put(&mut self, value: u32, n: usize) {
         for i in 0..n {
-            if self.at % 8 == 0 {
+            if self.at.is_multiple_of(8) {
                 self.bytes.push(0);
             }
             if value >> i & 1 == 1 {
@@ -211,7 +211,10 @@ fn ffprobe_last_vorbis_packet_duration(path: &PathBuf) -> Option<u32> {
         .expect("run ffprobe");
     assert!(output.status.success(), "ffprobe succeeded");
     let text = String::from_utf8(output.stdout).unwrap();
-    let last_line = text.lines().rfind(|l| !l.is_empty()).expect("last packet line");
+    let last_line = text
+        .lines()
+        .rfind(|l| !l.is_empty())
+        .expect("last packet line");
     let mut parts = last_line.split(',');
     let _pts = parts.next().unwrap();
     let dur: u32 = parts.next().unwrap().parse().unwrap();
@@ -240,7 +243,10 @@ fn ffprobe_eos_packet_count(path: &PathBuf) -> Option<usize> {
     let text = String::from_utf8(output.stdout).unwrap();
     let lines: Vec<&str> = text.lines().filter(|l| !l.is_empty()).collect();
     let last_pos = lines.last().copied()?.trim_end_matches(',');
-    let count = lines.iter().filter(|&&pos| pos.trim_end_matches(',') == last_pos).count();
+    let count = lines
+        .iter()
+        .filter(|&&pos| pos.trim_end_matches(',') == last_pos)
+        .count();
     Some(count)
 }
 
@@ -248,8 +254,12 @@ fn ffprobe_eos_packet_count(path: &PathBuf) -> Option<usize> {
 /// matching uninterrupted playback.
 #[test]
 fn finding_1_seek_into_last_second_vorbis_pts() {
-    let Some(path) = ensure_theora_vorbis_fixture() else { return };
-    let Some(eos_count) = ffprobe_eos_packet_count(&path) else { return };
+    let Some(path) = ensure_theora_vorbis_fixture() else {
+        return;
+    };
+    let Some(eos_count) = ffprobe_eos_packet_count(&path) else {
+        return;
+    };
 
     // Straight-through reference: collect all Vorbis packet pts.
     let file = File::open(&path).expect("open file");
@@ -277,8 +287,15 @@ fn finding_1_seek_into_last_second_vorbis_pts() {
             vorbis_pts.push(pkt.pts);
         }
     }
-    assert_eq!(vorbis_pts.len(), eos_straight_through.len(), "must demux all EOS packets");
-    assert_eq!(vorbis_pts, eos_straight_through, "EOS packets after seek must match uninterrupted timeline exactly");
+    assert_eq!(
+        vorbis_pts.len(),
+        eos_straight_through.len(),
+        "must demux all EOS packets"
+    );
+    assert_eq!(
+        vorbis_pts, eos_straight_through,
+        "EOS packets after seek must match uninterrupted timeline exactly"
+    );
 }
 
 /// F1: When Vorbis pages are separated by > 1 MiB of other pages, backward lookup
@@ -290,9 +307,21 @@ fn f1_vorbis_eos_unanchored_when_previous_page_exhausted_window() {
     // Vorbis BOS
     stream_bytes.extend(page_of(SERIAL, flags::FIRST_PAGE, 0, 0, &[id_header()]));
     // Opus BOS
-    stream_bytes.extend(page_of(OPUS_SERIAL, flags::FIRST_PAGE, 0, 0, &[opus_head()]));
+    stream_bytes.extend(page_of(
+        OPUS_SERIAL,
+        flags::FIRST_PAGE,
+        0,
+        0,
+        &[opus_head()],
+    ));
     // Vorbis headers
-    stream_bytes.extend(page_of(SERIAL, 0, 0, 1, &[comment_header(), setup_header()]));
+    stream_bytes.extend(page_of(
+        SERIAL,
+        0,
+        0,
+        1,
+        &[comment_header(), setup_header()],
+    ));
     // Opus headers
     stream_bytes.extend(page_of(OPUS_SERIAL, 0, 0, 1, &[opus_tags()]));
 
@@ -303,15 +332,38 @@ fn f1_vorbis_eos_unanchored_when_previous_page_exhausted_window() {
     let dummy_packet = vec![0xF8; 254 * 255];
     for i in 2..20 {
         let granule = (i as i64) * 960;
-        stream_bytes.extend(page_of(OPUS_SERIAL, 0, granule, i as u32, std::slice::from_ref(&dummy_packet)));
+        stream_bytes.extend(page_of(
+            OPUS_SERIAL,
+            0,
+            granule,
+            i as u32,
+            std::slice::from_ref(&dummy_packet),
+        ));
     }
 
     // Vorbis EOS page: granule 1856 (no end trim: 256 + 576 + 1024 = 1856)
-    stream_bytes.extend(page_of(SERIAL, flags::LAST_PAGE, 1856, 3, &[long(false), long(true)]));
+    stream_bytes.extend(page_of(
+        SERIAL,
+        flags::LAST_PAGE,
+        1856,
+        3,
+        &[long(false), long(true)],
+    ));
 
-    let mut d = oxideav_ogg::demux::open(Box::new(Cursor::new(stream_bytes)), &NullCodecResolver).unwrap();
-    let opus_idx = d.streams().iter().find(|s| s.params.codec_id.as_str() == "opus").unwrap().index;
-    let vorbis_idx = d.streams().iter().find(|s| s.params.codec_id.as_str() == "vorbis").unwrap().index;
+    let mut d =
+        oxideav_ogg::demux::open(Box::new(Cursor::new(stream_bytes)), &NullCodecResolver).unwrap();
+    let opus_idx = d
+        .streams()
+        .iter()
+        .find(|s| s.params.codec_id.as_str() == "opus")
+        .unwrap()
+        .index;
+    let vorbis_idx = d
+        .streams()
+        .iter()
+        .find(|s| s.params.codec_id.as_str() == "vorbis")
+        .unwrap()
+        .index;
 
     // Seek onto the Opus page right before the Vorbis EOS page (Opus page 19, granule 19 * 960 = 18240)
     d.seek_to(opus_idx, 19 * 960).unwrap();
@@ -333,8 +385,20 @@ fn f1_vorbis_eos_anchored_when_previous_page_within_window() {
 
     // Vorbis BOS + Opus BOS
     stream_bytes.extend(page_of(SERIAL, flags::FIRST_PAGE, 0, 0, &[id_header()]));
-    stream_bytes.extend(page_of(OPUS_SERIAL, flags::FIRST_PAGE, 0, 0, &[opus_head()]));
-    stream_bytes.extend(page_of(SERIAL, 0, 0, 1, &[comment_header(), setup_header()]));
+    stream_bytes.extend(page_of(
+        OPUS_SERIAL,
+        flags::FIRST_PAGE,
+        0,
+        0,
+        &[opus_head()],
+    ));
+    stream_bytes.extend(page_of(
+        SERIAL,
+        0,
+        0,
+        1,
+        &[comment_header(), setup_header()],
+    ));
     stream_bytes.extend(page_of(OPUS_SERIAL, 0, 0, 1, &[opus_tags()]));
 
     // Vorbis data page 1: granule 256
@@ -343,15 +407,38 @@ fn f1_vorbis_eos_anchored_when_previous_page_within_window() {
     // 2 small Opus pages (< 1 MiB)
     for i in 2..4 {
         let granule = (i as i64) * 960;
-        stream_bytes.extend(page_of(OPUS_SERIAL, 0, granule, i as u32, &[vec![0xF8; 100]]));
+        stream_bytes.extend(page_of(
+            OPUS_SERIAL,
+            0,
+            granule,
+            i as u32,
+            &[vec![0xF8; 100]],
+        ));
     }
 
     // Vorbis EOS page: granule 1856
-    stream_bytes.extend(page_of(SERIAL, flags::LAST_PAGE, 1856, 3, &[long(false), long(true)]));
+    stream_bytes.extend(page_of(
+        SERIAL,
+        flags::LAST_PAGE,
+        1856,
+        3,
+        &[long(false), long(true)],
+    ));
 
-    let mut d = oxideav_ogg::demux::open(Box::new(Cursor::new(stream_bytes)), &NullCodecResolver).unwrap();
-    let opus_idx = d.streams().iter().find(|s| s.params.codec_id.as_str() == "opus").unwrap().index;
-    let vorbis_idx = d.streams().iter().find(|s| s.params.codec_id.as_str() == "vorbis").unwrap().index;
+    let mut d =
+        oxideav_ogg::demux::open(Box::new(Cursor::new(stream_bytes)), &NullCodecResolver).unwrap();
+    let opus_idx = d
+        .streams()
+        .iter()
+        .find(|s| s.params.codec_id.as_str() == "opus")
+        .unwrap()
+        .index;
+    let vorbis_idx = d
+        .streams()
+        .iter()
+        .find(|s| s.params.codec_id.as_str() == "vorbis")
+        .unwrap()
+        .index;
 
     // Seek onto Opus page 3
     d.seek_to(opus_idx, 3 * 960).unwrap();
@@ -398,16 +485,40 @@ impl Seek for FailOneSeek {
 fn a_failed_seek_back_after_the_eos_lookup_is_an_error() {
     let mut stream_bytes = Vec::new();
     stream_bytes.extend(page_of(SERIAL, flags::FIRST_PAGE, 0, 0, &[id_header()]));
-    stream_bytes.extend(page_of(OPUS_SERIAL, flags::FIRST_PAGE, 0, 0, &[opus_head()]));
-    stream_bytes.extend(page_of(SERIAL, 0, 0, 1, &[comment_header(), setup_header()]));
+    stream_bytes.extend(page_of(
+        OPUS_SERIAL,
+        flags::FIRST_PAGE,
+        0,
+        0,
+        &[opus_head()],
+    ));
+    stream_bytes.extend(page_of(
+        SERIAL,
+        0,
+        0,
+        1,
+        &[comment_header(), setup_header()],
+    ));
     stream_bytes.extend(page_of(OPUS_SERIAL, 0, 0, 1, &[opus_tags()]));
     stream_bytes.extend(page_of(SERIAL, 0, 256, 2, &[short(), short()]));
     for i in 2..4 {
         let granule = (i as i64) * 960;
-        stream_bytes.extend(page_of(OPUS_SERIAL, 0, granule, i as u32, &[vec![0xF8; 100]]));
+        stream_bytes.extend(page_of(
+            OPUS_SERIAL,
+            0,
+            granule,
+            i as u32,
+            &[vec![0xF8; 100]],
+        ));
     }
     // The last page, so reading stands at the stream's end when it is read.
-    stream_bytes.extend(page_of(SERIAL, flags::LAST_PAGE, 1856, 3, &[long(false), long(true)]));
+    stream_bytes.extend(page_of(
+        SERIAL,
+        flags::LAST_PAGE,
+        1856,
+        3,
+        &[long(false), long(true)],
+    ));
 
     let armed = Arc::new(AtomicBool::new(false));
     let failed = Arc::new(AtomicBool::new(false));
@@ -418,8 +529,18 @@ fn a_failed_seek_back_after_the_eos_lookup_is_an_error() {
         failed: Arc::clone(&failed),
     };
     let mut d = oxideav_ogg::demux::open(Box::new(input), &NullCodecResolver).unwrap();
-    let opus_idx = d.streams().iter().find(|s| s.params.codec_id.as_str() == "opus").unwrap().index;
-    let vorbis_idx = d.streams().iter().find(|s| s.params.codec_id.as_str() == "vorbis").unwrap().index;
+    let opus_idx = d
+        .streams()
+        .iter()
+        .find(|s| s.params.codec_id.as_str() == "opus")
+        .unwrap()
+        .index;
+    let vorbis_idx = d
+        .streams()
+        .iter()
+        .find(|s| s.params.codec_id.as_str() == "vorbis")
+        .unwrap()
+        .index;
     d.seek_to(opus_idx, 3 * 960).unwrap();
     armed.store(true, Ordering::SeqCst);
 
@@ -430,16 +551,27 @@ fn a_failed_seek_back_after_the_eos_lookup_is_an_error() {
             Err(e) => break e,
         }
     };
-    assert!(failed.load(Ordering::SeqCst), "the seek back was not attempted");
-    assert!(matches!(error, oxideav_core::Error::Io(_)), "expected the seek error, got {error:?}");
-    assert_eq!(vorbis_packets, 0, "no Vorbis packet may come out of a page read from the wrong place");
+    assert!(
+        failed.load(Ordering::SeqCst),
+        "the seek back was not attempted"
+    );
+    assert!(
+        matches!(error, oxideav_core::Error::Io(_)),
+        "expected the seek error, got {error:?}"
+    );
+    assert_eq!(
+        vorbis_packets, 0,
+        "no Vorbis packet may come out of a page read from the wrong place"
+    );
 }
 
 /// F2: Seeking to 0 on a healthy file must not bump link count, increment duplicate_serials,
 /// or record damage events.
 #[test]
 fn f2_seek_to_0_does_not_count_as_new_link_or_damage() {
-    let Some(path) = ensure_theora_vorbis_fixture() else { return };
+    let Some(path) = ensure_theora_vorbis_fixture() else {
+        return;
+    };
     let file = File::open(&path).expect("open file");
     let input: Box<dyn ReadSeek> = Box::new(file);
     let mut d = oxideav_ogg::demux::open_concrete(input, &NullCodecResolver).unwrap();
@@ -458,15 +590,29 @@ fn f2_seek_to_0_does_not_count_as_new_link_or_damage() {
     d.seek_to(0, 0).unwrap();
     d.next_packet().unwrap();
 
-    assert_eq!(d.duplicate_serial_count(), fresh_dup, "duplicate_serials must not increment after seek_to(0)");
-    assert_eq!(d.damage_events().len(), fresh_damage, "damage_events must not record damage after seek_to(0)");
-    assert_eq!(d.link_count(), fresh_links, "link_count must not bump after seek_to(0)");
+    assert_eq!(
+        d.duplicate_serial_count(),
+        fresh_dup,
+        "duplicate_serials must not increment after seek_to(0)"
+    );
+    assert_eq!(
+        d.damage_events().len(),
+        fresh_damage,
+        "damage_events must not record damage after seek_to(0)"
+    );
+    assert_eq!(
+        d.link_count(),
+        fresh_links,
+        "link_count must not bump after seek_to(0)"
+    );
 }
 
 /// F3: With a dense index, seeking to 1000 lands without emitting secondary header packets as data.
 #[test]
 fn f3_seek_to_1000_with_dense_index_emits_audio_data() {
-    let Some(path) = ensure_theora_vorbis_fixture() else { return };
+    let Some(path) = ensure_theora_vorbis_fixture() else {
+        return;
+    };
     let file = File::open(&path).expect("open file");
     let input: Box<dyn ReadSeek> = Box::new(file);
     let mut d = oxideav_ogg::demux::open_concrete(input, &NullCodecResolver).unwrap();
@@ -482,7 +628,11 @@ fn f3_seek_to_1000_with_dense_index_emits_audio_data() {
     }
     let pkt_vorbis = pkt_vorbis.unwrap();
     assert_eq!(pkt_vorbis.stream_index, 1);
-    assert_eq!(pkt_vorbis.data[0] & 1, 0, "first packet must be audio data, not header");
+    assert_eq!(
+        pkt_vorbis.data[0] & 1,
+        0,
+        "first packet must be audio data, not header"
+    );
 }
 
 /// Verify 2: On an EOS page without end trim, unanchored seek pts equal straight-through pts.
@@ -497,7 +647,9 @@ fn eos_page_without_end_trim_unanchored_pts_equal_straight_through() {
     .concat();
 
     // Straight-through
-    let mut d_fresh = oxideav_ogg::demux::open(Box::new(Cursor::new(stream.clone())), &NullCodecResolver).unwrap();
+    let mut d_fresh =
+        oxideav_ogg::demux::open(Box::new(Cursor::new(stream.clone())), &NullCodecResolver)
+            .unwrap();
     let mut straight_through = Vec::new();
     while let Ok(p) = d_fresh.next_packet() {
         straight_through.push(p.pts);
@@ -506,7 +658,8 @@ fn eos_page_without_end_trim_unanchored_pts_equal_straight_through() {
     assert_eq!(page3_straight_through, &[Some(256), Some(832)]);
 
     // Seek onto page 3:
-    let mut d_seek = oxideav_ogg::demux::open(Box::new(Cursor::new(stream)), &NullCodecResolver).unwrap();
+    let mut d_seek =
+        oxideav_ogg::demux::open(Box::new(Cursor::new(stream)), &NullCodecResolver).unwrap();
     d_seek.seek_to(0, 1900).unwrap();
     let mut seek_pts = Vec::new();
     while let Ok(p) = d_seek.next_packet() {
@@ -518,8 +671,12 @@ fn eos_page_without_end_trim_unanchored_pts_equal_straight_through() {
 /// Verify 2: Compare seek on audio stream with ffprobe output.
 #[test]
 fn seek_audio_matches_ffprobe_on_eos_page() {
-    let Some(path) = ensure_theora_vorbis_fixture() else { return };
-    if !have("ffprobe", "-version") { return; }
+    let Some(path) = ensure_theora_vorbis_fixture() else {
+        return;
+    };
+    if !have("ffprobe", "-version") {
+        return;
+    }
 
     let output = Command::new("ffprobe")
         .args([
@@ -576,18 +733,26 @@ fn finding_2_single_data_page_eos_seek_resumes_with_priming() {
     let stream = [
         page(flags::FIRST_PAGE, 0, 0, &[id_header()]),
         page(0, 0, 1, &[comment_header(), setup_header()]),
-        page(flags::LAST_PAGE, 1728, 2, &[short(), short(), long(false), long(true)]),
+        page(
+            flags::LAST_PAGE,
+            1728,
+            2,
+            &[short(), short(), long(false), long(true)],
+        ),
     ]
     .concat();
 
-    let mut d_fresh = oxideav_ogg::demux::open(Box::new(Cursor::new(stream.clone())), &NullCodecResolver).unwrap();
+    let mut d_fresh =
+        oxideav_ogg::demux::open(Box::new(Cursor::new(stream.clone())), &NullCodecResolver)
+            .unwrap();
     let mut fresh_pts = Vec::new();
     while let Ok(p) = d_fresh.next_packet() {
         fresh_pts.push(p.pts);
     }
     assert_eq!(fresh_pts, [-128, 0, 128, 704].map(Some));
 
-    let mut d_seek = oxideav_ogg::demux::open(Box::new(Cursor::new(stream)), &NullCodecResolver).unwrap();
+    let mut d_seek =
+        oxideav_ogg::demux::open(Box::new(Cursor::new(stream)), &NullCodecResolver).unwrap();
     d_seek.seek_to(0, 1800).unwrap();
     let mut seek_pts = Vec::new();
     while let Ok(p) = d_seek.next_packet() {
@@ -600,7 +765,9 @@ fn finding_2_single_data_page_eos_seek_resumes_with_priming() {
 /// packets as data.
 #[test]
 fn finding_3_seek_to_0_does_not_emit_header_packets_as_data() {
-    let Some(path) = ensure_theora_vorbis_fixture() else { return };
+    let Some(path) = ensure_theora_vorbis_fixture() else {
+        return;
+    };
     let file = File::open(&path).expect("open file");
     let input: Box<dyn ReadSeek> = Box::new(file);
     let mut d_fresh = oxideav_ogg::demux::open_concrete(input, &NullCodecResolver).unwrap();
@@ -660,7 +827,9 @@ fn last_vorbis_packet_carries_end_padding_as_audio_trim() {
 
     for item in fixtures.into_iter().flatten() {
         let (path, vorbis_idx, has_video) = item;
-        let Some(ffprobe_dur) = ffprobe_last_vorbis_packet_duration(&path) else { continue };
+        let Some(ffprobe_dur) = ffprobe_last_vorbis_packet_duration(&path) else {
+            continue;
+        };
 
         // 1. Straight-through: find block duration and check trims
         let file = File::open(&path).expect("open file");
@@ -703,9 +872,13 @@ fn last_vorbis_packet_carries_end_padding_as_audio_trim() {
         assert!(!seek_trims.is_empty());
         let last_seek_trim = seek_trims.pop().unwrap();
         for (i, t) in seek_trims.iter().enumerate() {
-            assert!(t.is_none(), "intermediate seek packet {i} must have no trim");
+            assert!(
+                t.is_none(),
+                "intermediate seek packet {i} must have no trim"
+            );
         }
-        let last_seek_trim = last_seek_trim.expect("last Vorbis packet after seek must carry AudioTrim");
+        let last_seek_trim =
+            last_seek_trim.expect("last Vorbis packet after seek must carry AudioTrim");
         assert_eq!(last_seek_trim.skip_samples, 0);
         assert_eq!(last_seek_trim.discard_padding, expected_discard);
     }

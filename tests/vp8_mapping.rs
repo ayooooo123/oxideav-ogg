@@ -8,7 +8,7 @@
 use std::io::Cursor;
 
 use oxideav_core::{Error, MediaType, NullCodecResolver, ReadSeek, TimeBase};
-use oxideav_ogg::page::{flags, lace, Page};
+use oxideav_ogg::page::{Page, flags, lace};
 
 const SERIAL: u32 = 0x0B08;
 
@@ -52,8 +52,23 @@ fn vp8_streams_and_packets_are_ffmpegs() {
     let file = [
         page(flags::FIRST_PAGE, 0, 0, &[stream_info()]),
         page(0, 0, 1, &[[b"OVP80\x02\x20".as_slice(), &[0; 8]].concat()]),
-        page(0, granule(3, 3), 2, &[frame(true, true), frame(false, true), frame(false, false), frame(false, true)]),
-        page(flags::LAST_PAGE, granule(5, 5), 3, &[frame(false, true), frame(false, true)]),
+        page(
+            0,
+            granule(3, 3),
+            2,
+            &[
+                frame(true, true),
+                frame(false, true),
+                frame(false, false),
+                frame(false, true),
+            ],
+        ),
+        page(
+            flags::LAST_PAGE,
+            granule(5, 5),
+            3,
+            &[frame(false, true), frame(false, true)],
+        ),
     ]
     .concat();
     let input: Box<dyn ReadSeek> = Box::new(Cursor::new(file));
@@ -61,7 +76,10 @@ fn vp8_streams_and_packets_are_ffmpegs() {
     let stream = d.streams()[0].clone();
     assert_eq!(stream.params.media_type, MediaType::Video);
     assert_eq!(stream.params.codec_id.as_str(), "vp8");
-    assert_eq!((stream.params.width, stream.params.height), (Some(64), Some(48)));
+    assert_eq!(
+        (stream.params.width, stream.params.height),
+        (Some(64), Some(48))
+    );
     assert_eq!(stream.time_base, TimeBase::new(1, 25));
     let mut got = Vec::new();
     loop {
@@ -74,6 +92,13 @@ fn vp8_streams_and_packets_are_ffmpegs() {
     // The altref frame shares the next frame's pts.
     assert_eq!(
         got,
-        [(Some(0), true), (Some(1), false), (Some(2), false), (Some(2), false), (Some(3), false), (Some(4), false)]
+        [
+            (Some(0), true),
+            (Some(1), false),
+            (Some(2), false),
+            (Some(2), false),
+            (Some(3), false),
+            (Some(4), false)
+        ]
     );
 }

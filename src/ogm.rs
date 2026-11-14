@@ -37,7 +37,9 @@
 //! Codec ids come from the codec registry's FourCC and WAVE-tag claims, so
 //! OGM resolves codecs exactly as AVI does.
 
-use oxideav_core::{CodecId, CodecParameters, CodecResolver, CodecTag, MediaType, ProbeContext, TimeBase};
+use oxideav_core::{
+    CodecId, CodecParameters, CodecResolver, CodecTag, MediaType, ProbeContext, TimeBase,
+};
 
 /// The pre-2003 OggDS layout (`ff_ogm_old_codec`).
 const OLD_MAGIC: &[u8] = b"\x01Direct Show Samples embedded in Ogg";
@@ -47,7 +49,10 @@ const OLD_MAGIC: &[u8] = b"\x01Direct Show Samples embedded in Ogg";
 pub(crate) fn header_count(first: &[u8]) -> Option<usize> {
     if first.starts_with(OLD_MAGIC) {
         Some(1)
-    } else if first.starts_with(b"\x01video") || first.starts_with(b"\x01audio") || first.starts_with(b"\x01text") {
+    } else if first.starts_with(b"\x01video")
+        || first.starts_with(b"\x01audio")
+        || first.starts_with(b"\x01text")
+    {
         Some(2)
     } else {
         None
@@ -134,7 +139,10 @@ fn hex_tag(acid: [u8; 4]) -> u16 {
     if s.len() > 2 && s[0] == b'0' && s[1] | 0x20 == b'x' && s[2].is_ascii_hexdigit() {
         s = &s[2..];
     }
-    let value = s.iter().map_while(|&b| char::from(b).to_digit(16)).fold(0i64, |v, d| v * 16 + i64::from(d));
+    let value = s
+        .iter()
+        .map_while(|&b| char::from(b).to_digit(16))
+        .fold(0i64, |v, d| v * 16 + i64::from(d));
     (if negative { -value } else { value }) as u16
 }
 
@@ -207,7 +215,8 @@ pub(crate) fn parse_header(first: &[u8], resolver: Option<&dyn CodecResolver>) -
 /// `ogm_dshow_header`: the pre-2003 layout, media type at byte 96.
 fn dshow_header(first: &[u8], resolver: Option<&dyn CodecResolver>) -> Option<Header> {
     let le16 = |at: usize| u16::from_le_bytes([first[at], first[at + 1]]);
-    let le32 = |at: usize| u32::from_le_bytes([first[at], first[at + 1], first[at + 2], first[at + 3]]);
+    let le32 =
+        |at: usize| u32::from_le_bytes([first[at], first[at + 1], first[at + 2], first[at + 3]]);
     if first.len() < 100 {
         return None;
     }
@@ -217,11 +226,18 @@ fn dshow_header(first: &[u8], resolver: Option<&dyn CodecResolver>) -> Option<He
                 return None;
             }
             let mut params = CodecParameters::video(CodecId::new("unknown"));
-            tagged(&mut params, CodecTag::fourcc(&le32(68).to_le_bytes()), resolver);
+            tagged(
+                &mut params,
+                CodecTag::fourcc(&le32(68).to_le_bytes()),
+                resolver,
+            );
             params.width = Some(le32(176));
             params.height = Some(le32(180));
             let unit = u64::from_le_bytes(first[164..172].try_into().expect("8 bytes"));
-            Some(Header { params, time_base: pts_info(unit, 10_000_000) })
+            Some(Header {
+                params,
+                time_base: pts_info(unit, 10_000_000),
+            })
         }
         0x0558_9F81 => {
             if first.len() < 136 {
@@ -232,10 +248,16 @@ fn dshow_header(first: &[u8], resolver: Option<&dyn CodecResolver>) -> Option<He
             params.channels = Some(le16(126));
             params.sample_rate = Some(le32(128));
             params.bit_rate = Some(u64::from(le32(132)) * 8);
-            Some(Header { params, time_base: TimeBase::new(1, 1_000_000) })
+            Some(Header {
+                params,
+                time_base: TimeBase::new(1, 1_000_000),
+            })
         }
         // FFmpeg leaves an unknown DirectShow type undescribed.
-        _ => Some(Header { params: CodecParameters::data(CodecId::new("unknown")), time_base: TimeBase::new(1, 1_000_000) }),
+        _ => Some(Header {
+            params: CodecParameters::data(CodecId::new("unknown")),
+            time_base: TimeBase::new(1, 1_000_000),
+        }),
     }
 }
 
@@ -264,7 +286,11 @@ pub(crate) fn comment(packet: &[u8]) -> Option<&[u8]> {
 /// Only codecs whose frames can be rebuilt get one (`audio_frames`).
 pub(crate) fn audio_framer(first: &[u8]) -> Option<crate::audio_frames::Framer> {
     let tag = if first.starts_with(OLD_MAGIC) {
-        let field = |at: usize| first.get(at..at + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+        let field = |at: usize| {
+            first
+                .get(at..at + 4)
+                .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+        };
         (field(96)? == 0x0558_9F81).then_some(())?;
         u16::from_le_bytes([*first.get(124)?, *first.get(125)?])
     } else if first.starts_with(b"\x01audio") {

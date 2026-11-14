@@ -12,7 +12,7 @@
 use std::io::Cursor;
 
 use oxideav_core::{Demuxer, NullCodecResolver, ReadSeek};
-use oxideav_ogg::page::{flags, lace, Page};
+use oxideav_ogg::page::{Page, flags, lace};
 
 const SERIAL: u32 = 0x5EED_0B15;
 
@@ -25,7 +25,7 @@ struct Bits {
 impl Bits {
     fn put(&mut self, value: u32, n: usize) {
         for i in 0..n {
-            if self.at % 8 == 0 {
+            if self.at.is_multiple_of(8) {
                 self.bytes.push(0);
             }
             if value >> i & 1 == 1 {

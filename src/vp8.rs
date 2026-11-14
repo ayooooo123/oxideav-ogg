@@ -45,7 +45,9 @@ pub(crate) fn stream_info(packet: &[u8]) -> Option<StreamInfo> {
     if packet.len() < 26 || !packet.starts_with(MAGIC) || packet[5] != 1 || packet[6] != 1 {
         return None;
     }
-    let be32 = |at: usize| u32::from_be_bytes([packet[at], packet[at + 1], packet[at + 2], packet[at + 3]]);
+    let be32 = |at: usize| {
+        u32::from_be_bytes([packet[at], packet[at + 1], packet[at + 2], packet[at + 3]])
+    };
     Some(StreamInfo {
         width: u16::from_be_bytes([packet[8], packet[9]]),
         height: u16::from_be_bytes([packet[10], packet[11]]),

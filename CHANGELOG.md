@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `with_*` setters on `AutoIndexConfig`, `FisHead`, `FisBone`, `SkelIndex` and `Skeleton`.
 - VP8 in Ogg (`OVP80`), as FFmpeg 2da55bf's oggparsevp8.c reads it
   (`src/vp8.rs`, LGPL port): a video stream with the stream-info header's
   size and frame rate (the time base); a page's first frame starts as many
@@ -28,6 +29,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   past its granule carry the excess, at most their duration, as padding.
   Metadata clears before every read and seek; seeks re-anchor. Requires
   the PearTube oxideav-core fork's `Demuxer::packet_metadata`.
+
+### Changed
+
+- API hygiene: the enums `skeleton::{RoleKind, DisplayHint,
+  ContentTypeKind}` and `validate::Severity`, and the records
+  `mux::AutoIndexConfig`, `skeleton::{FisHead, FisBone, SkelIndex,
+  Skeleton, MessageHeader, Role, ContentType}`, `demux::DamageEvent`,
+  `page::PacketSegment`, `validate::{Issue, ConformanceReport}` are now
+  `#[non_exhaustive]`; build them through their existing constructors,
+  `Default` and the new `with_*` setters. `page::Page` and
+  `theora::TheoraIdHeader` (frozen on-wire layouts), the value types
+  `Version`, `Rational`, `Utc`, `KeyPoint`, `TheoraGranule`, and
+  `DisplayCoord` stay exhaustive.
+- edition 2024, MSRV 1.95
 
 ### Fixed
 
@@ -1937,7 +1952,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   registered stream tracks which chained link it belongs to (the
   initial BOS section is link 0; each subsequent BOS-after-non-BOS
   increments the counter).
-
 
 ## [0.1.3](https://github.com/OxideAV/oxideav-ogg/compare/v0.1.2...v0.1.3) - 2026-05-06
 

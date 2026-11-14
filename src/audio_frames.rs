@@ -55,7 +55,12 @@ impl Framer {
             0x0050 | 0x0055 => Kind::Mpeg,
             _ => return None,
         };
-        Some(Framer { kind, buf: Vec::new(), base: 0, stamps: VecDeque::new() })
+        Some(Framer {
+            kind,
+            buf: Vec::new(),
+            base: 0,
+            stamps: VecDeque::new(),
+        })
     }
 
     /// Forgets buffered bytes and timestamps (a seek).
@@ -68,13 +73,15 @@ impl Framer {
     pub(crate) fn push(&mut self, chunk: &[u8], pts: Option<i64>, out: &mut Vec<Frame>) {
         let start = self.base + self.buf.len() as u64;
         if let Some(pts) = pts {
-            self.stamps.push_back((start, start + chunk.len() as u64, pts));
+            self.stamps
+                .push_back((start, start + chunk.len() as u64, pts));
         }
         self.buf.extend_from_slice(chunk);
         let mut at = 0;
         loop {
             // The first valid header at or after `at`.
-            let Some((skip, header)) = (at..self.buf.len()).find_map(|i| self.header(&self.buf[i..]).map(|h| (i, h)))
+            let Some((skip, header)) =
+                (at..self.buf.len()).find_map(|i| self.header(&self.buf[i..]).map(|h| (i, h)))
             else {
                 // Keep the bytes that may still start a header (an AC-3
                 // header check reads 6).
@@ -87,12 +94,21 @@ impl Framer {
                 break;
             }
             let pts = self.take_pts(self.base + at as u64);
-            out.push(Frame { data: self.buf[at..at + len].to_vec(), pts, samples, sample_rate });
+            out.push(Frame {
+                data: self.buf[at..at + len].to_vec(),
+                pts,
+                samples,
+                sample_rate,
+            });
             at += len;
         }
         self.buf.drain(..at);
         self.base += at as u64;
-        while self.stamps.front().is_some_and(|&(_, end, _)| end <= self.base) {
+        while self
+            .stamps
+            .front()
+            .is_some_and(|&(_, end, _)| end <= self.base)
+        {
             self.stamps.pop_front();
         }
     }
@@ -103,13 +119,22 @@ impl Framer {
         let (_, samples, sample_rate) = self.header(&self.buf)?;
         let pts = self.take_pts(self.base);
         self.base += self.buf.len() as u64;
-        Some(Frame { data: std::mem::take(&mut self.buf), pts, samples, sample_rate })
+        Some(Frame {
+            data: std::mem::take(&mut self.buf),
+            pts,
+            samples,
+            sample_rate,
+        })
     }
 
     /// The pts of a frame starting at stream offset `frame_start`: that of
     /// the chunk it starts in, once.
     fn take_pts(&mut self, frame_start: u64) -> Option<i64> {
-        while self.stamps.front().is_some_and(|&(_, end, _)| end <= frame_start) {
+        while self
+            .stamps
+            .front()
+            .is_some_and(|&(_, end, _)| end <= frame_start)
+        {
             self.stamps.pop_front();
         }
         match self.stamps.front() {
@@ -143,7 +168,10 @@ fn ac3(b: &[u8]) -> Option<(usize, u32, u32)> {
         0..=10 => {
             const RATES: [u32; 3] = [48_000, 44_100, 32_000];
             // A/52 Table 5.18: the nominal bit rates of frmsizecod / 2.
-            const KBPS: [u32; 19] = [32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384, 448, 512, 576, 640];
+            const KBPS: [u32; 19] = [
+                32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384, 448, 512, 576,
+                640,
+            ];
             let frmsizecod = usize::from(b[4] & 0x3F);
             let kbps = *KBPS.get(frmsizecod / 2)?;
             let words = match fscod {
@@ -165,7 +193,10 @@ fn ac3(b: &[u8]) -> Option<(usize, u32, u32)> {
             let (rate, blocks) = if fscod == 3 {
                 ([24_000, 22_050, 16_000].get(usize::from(code)).copied()?, 6)
             } else {
-                ([48_000, 44_100, 32_000][usize::from(fscod)], [1, 2, 3, 6][usize::from(code)])
+                (
+                    [48_000, 44_100, 32_000][usize::from(fscod)],
+                    [1, 2, 3, 6][usize::from(code)],
+                )
             };
             Some((words * 2, blocks * 256, rate))
         }
@@ -187,10 +218,18 @@ fn mpeg(b: &[u8]) -> Option<(usize, u32, u32)> {
     }
     let mpeg1 = version == 3;
     const KBPS: [[u32; 15]; 5] = [
-        [0, 32, 64, 96, 128, 160, 192, 224, 256, 288, 320, 352, 384, 416, 448],
-        [0, 32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384],
-        [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320],
-        [0, 32, 48, 56, 64, 80, 96, 112, 128, 144, 160, 176, 192, 224, 256],
+        [
+            0, 32, 64, 96, 128, 160, 192, 224, 256, 288, 320, 352, 384, 416, 448,
+        ],
+        [
+            0, 32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384,
+        ],
+        [
+            0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320,
+        ],
+        [
+            0, 32, 48, 56, 64, 80, 96, 112, 128, 144, 160, 176, 192, 224, 256,
+        ],
         [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160],
     ];
     let table = match (mpeg1, layer) {
@@ -199,11 +238,12 @@ fn mpeg(b: &[u8]) -> Option<(usize, u32, u32)> {
         (false, _) => 4,
     };
     let bitrate = KBPS[table][bitrate_index] * 1000;
-    let rate = [44_100, 48_000, 32_000][rate_index] >> match version {
-        3 => 0,
-        2 => 1,
-        _ => 2,
-    };
+    let rate = [44_100, 48_000, 32_000][rate_index]
+        >> match version {
+            3 => 0,
+            2 => 1,
+            _ => 2,
+        };
     let padding = u32::from((b[2] >> 1) & 1);
     let (len, samples) = match layer {
         1 => ((12 * bitrate / rate + padding) * 4, 384),
@@ -221,20 +261,41 @@ mod tests {
     #[test]
     fn frame_sizes_follow_the_specifications() {
         // AC-3 192 kbps at 48 kHz (768 bytes), 44.1 kHz odd code, 32 kHz.
-        assert_eq!(ac3(&[0x0B, 0x77, 0, 0, 20, 8 << 3]), Some((768, 1536, 48_000)));
-        assert_eq!(ac3(&[0x0B, 0x77, 0, 0, 0x40 | 37, 8 << 3]), Some((1394 * 2, 1536, 44_100)));
-        assert_eq!(ac3(&[0x0B, 0x77, 0, 0, 0x80 | 36, 8 << 3]), Some((3840, 1536, 32_000)));
+        assert_eq!(
+            ac3(&[0x0B, 0x77, 0, 0, 20, 8 << 3]),
+            Some((768, 1536, 48_000))
+        );
+        assert_eq!(
+            ac3(&[0x0B, 0x77, 0, 0, 0x40 | 37, 8 << 3]),
+            Some((1394 * 2, 1536, 44_100))
+        );
+        assert_eq!(
+            ac3(&[0x0B, 0x77, 0, 0, 0x80 | 36, 8 << 3]),
+            Some((3840, 1536, 32_000))
+        );
         // Reserved fscod, frmsizecod past the table, bsid past E-AC-3.
         assert_eq!(ac3(&[0x0B, 0x77, 0, 0, 0xC0, 8 << 3]), None);
         assert_eq!(ac3(&[0x0B, 0x77, 0, 0, 38, 8 << 3]), None);
         assert_eq!(ac3(&[0x0B, 0x77, 0, 0, 0, 17 << 3]), None);
         // E-AC-3: frmsiz 383 (768 bytes), 6 blocks at 48 kHz; fscod2 24 kHz.
-        assert_eq!(ac3(&[0x0B, 0x77, 0x01, 0x7F, 0x30, 16 << 3]), Some((768, 1536, 48_000)));
-        assert_eq!(ac3(&[0x0B, 0x77, 0x01, 0x7F, 0xC0, 16 << 3]), Some((768, 1536, 24_000)));
+        assert_eq!(
+            ac3(&[0x0B, 0x77, 0x01, 0x7F, 0x30, 16 << 3]),
+            Some((768, 1536, 48_000))
+        );
+        assert_eq!(
+            ac3(&[0x0B, 0x77, 0x01, 0x7F, 0xC0, 16 << 3]),
+            Some((768, 1536, 24_000))
+        );
         // MP3 128 kbps 44.1 kHz with padding; MPEG-2 layer III; layer I.
         assert_eq!(mpeg(&[0xFF, 0xFB, 0x92, 0]), Some((418, 1152, 44_100)));
-        assert_eq!(mpeg(&[0xFF, 0xF3, 0x90, 0]), Some((72 * 80_000 / 22_050, 576, 22_050)));
-        assert_eq!(mpeg(&[0xFF, 0xFF, 0x94, 0]), Some(((12 * 288_000 / 48_000) * 4, 384, 48_000)));
+        assert_eq!(
+            mpeg(&[0xFF, 0xF3, 0x90, 0]),
+            Some((72 * 80_000 / 22_050, 576, 22_050))
+        );
+        assert_eq!(
+            mpeg(&[0xFF, 0xFF, 0x94, 0]),
+            Some(((12 * 288_000 / 48_000) * 4, 384, 48_000))
+        );
         // Free format, bad bitrate, reserved rate and version.
         assert_eq!(mpeg(&[0xFF, 0xFB, 0x00, 0]), None);
         assert_eq!(mpeg(&[0xFF, 0xFB, 0xF0, 0]), None);
@@ -251,6 +312,11 @@ mod tests {
         }
         assert!(out.is_empty());
         // The last chunk's stamp stays while its kept bytes may start a frame.
-        assert!(f.buf.len() <= 5 && f.stamps.len() <= 1, "{} bytes, {} stamps held", f.buf.len(), f.stamps.len());
+        assert!(
+            f.buf.len() <= 5 && f.stamps.len() <= 1,
+            "{} bytes, {} stamps held",
+            f.buf.len(),
+            f.stamps.len()
+        );
     }
 }

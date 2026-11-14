@@ -5,8 +5,8 @@ use std::io::{Read, SeekFrom};
 use std::sync::Arc;
 
 use oxideav_core::{
-    AudioTrim, CodecId, CodecParameters, CodecResolver, Error, MediaType, Packet, PacketMetadata, Result,
-    StreamInfo, TimeBase,
+    AudioTrim, CodecId, CodecParameters, CodecResolver, Error, MediaType, Packet, PacketMetadata,
+    Result, StreamInfo, TimeBase,
 };
 use oxideav_core::{Demuxer, ReadSeek};
 
@@ -81,6 +81,7 @@ impl std::fmt::Display for DamageKind {
 /// `resync_count` / `duplicate_serial_count` counters. Retrieved via
 /// [`OggDemuxer::damage_events`].
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct DamageEvent {
     /// What happened.
     pub kind: DamageKind,
@@ -305,11 +306,7 @@ impl SeekKey {
             }
             SeekKeyFlavor::TheoraFrame { shift, bias } => {
                 let no = theora_frame_no(granule, shift);
-                if no < 0 {
-                    no
-                } else {
-                    no - bias
-                }
+                if no < 0 { no } else { no - bias }
             }
         }
     }
@@ -864,15 +861,15 @@ impl OggDemuxer {
     /// are then delivered as data, the time base stays at the 1 µs
     /// placeholder) — the registry's answer is honoured either way.
     fn identify_codec(&self, open_resolver: Option<&dyn CodecResolver>, first: &[u8]) -> CodecId {
-        if let Some(r) = open_resolver {
-            if let Some(id) = r.resolve_payload_magic(first) {
-                return id;
-            }
+        if let Some(r) = open_resolver
+            && let Some(id) = r.resolve_payload_magic(first)
+        {
+            return id;
         }
-        if let Some(r) = self.resolver.as_deref() {
-            if let Some(id) = r.resolve_payload_magic(first) {
-                return id;
-            }
+        if let Some(r) = self.resolver.as_deref()
+            && let Some(id) = r.resolve_payload_magic(first)
+        {
+            return id;
         }
         codec_id::detect(first)
     }
@@ -2388,11 +2385,11 @@ impl OggDemuxer {
             }
             let other_tb = TimeBase::new(1, other.timestamp_denominator);
             let other_target_ts = time_base.rescale(target_pts, other_tb);
-            if let Some((cand_off, _)) = Self::keypoint_floor(other, other_target_ts) {
-                if cand_off < min_off {
-                    min_off = cand_off;
-                    winning_serial = other.serial;
-                }
+            if let Some((cand_off, _)) = Self::keypoint_floor(other, other_target_ts)
+                && cand_off < min_off
+            {
+                min_off = cand_off;
+                winning_serial = other.serial;
             }
             // A stream whose index has no keypoint at or before the
             // target time is silently skipped — the spec says "every
@@ -2445,8 +2442,13 @@ impl OggDemuxer {
         // is taken from the duplicate BOS's own first packet — a chained link
         // may legally reuse a serial for a *different* codec, so we must not
         // assume the original stream's header count still applies.
-        let first = bos_page.packet_segments().first().map(|seg| bos_page.data[seg.data.clone()].to_vec());
-        let (header_count, layout) = first.as_deref().map_or((0, Layout::Plain), |first| self.layout(codecs, first));
+        let first = bos_page
+            .packet_segments()
+            .first()
+            .map(|seg| bos_page.data[seg.data.clone()].to_vec());
+        let (header_count, layout) = first
+            .as_deref()
+            .map_or((0, Layout::Plain), |first| self.layout(codecs, first));
         let framer = first.as_deref().and_then(crate::ogm::audio_framer);
         // The `build_seek_index` header scan, when it has run, is the
         // authoritative file-wide source for the duplicate-serial tally
@@ -2618,23 +2620,24 @@ impl OggDemuxer {
         // LE u16, RFC 7845 §5.1 field 4). Record it per-serial so the
         // granule→time mapping can subtract it (RFC 7845 §4.3:
         // `PCM sample position = granule position − pre-skip`).
-        if codec_id.as_str() == "opus" {
-            if let Some(ps) = opus_pre_skip(first) {
-                self.opus_pre_skip.insert(bos_page.serial, ps);
-            }
-            // FFmpeg's `ogg_replace_stream`: an Opus link that starts after
-            // the file's data did, in a file of one Opus stream with the same
-            // channel count (FFmpeg refuses a change), continues that stream.
-            // Its headers, pre-skip and padding are its own; the timeline goes
-            // on.
-            if self.next_link_index > 0
-                && self.streams.len() == 1
-                && self.streams[0].params.codec_id.as_str() == "opus"
-                && self.streams[0].params.channels == params.channels
-            {
-                self.insert_state(bos_page.serial, 0, headers, layout, true);
-                return Ok(());
-            }
+        if codec_id.as_str() == "opus"
+            && let Some(ps) = opus_pre_skip(first)
+        {
+            self.opus_pre_skip.insert(bos_page.serial, ps);
+        }
+        // FFmpeg's `ogg_replace_stream`: an Opus link that starts after
+        // the file's data did, in a file of one Opus stream with the same
+        // channel count (FFmpeg refuses a change), continues that stream.
+        // Its headers, pre-skip and padding are its own; the timeline goes
+        // on.
+        if codec_id.as_str() == "opus"
+            && self.next_link_index > 0
+            && self.streams.len() == 1
+            && self.streams[0].params.codec_id.as_str() == "opus"
+            && self.streams[0].params.channels == params.channels
+        {
+            self.insert_state(bos_page.serial, 0, headers, layout, true);
+            return Ok(());
         }
 
         // Theora carries the container mapping's granule-position codec
@@ -2709,11 +2712,21 @@ impl OggDemuxer {
             return (headers, Layout::Ogm);
         }
         let id = self.identify_codec(codecs, first);
-        (codec_id::header_packet_count_from_first(&id, first), timed_layout(&id, first))
+        (
+            codec_id::header_packet_count_from_first(&id, first),
+            timed_layout(&id, first),
+        )
     }
 
     /// Registers a public stream and its per-serial state.
-    fn add_stream(&mut self, serial: u32, params: CodecParameters, time_base: TimeBase, headers: usize, layout: Layout) {
+    fn add_stream(
+        &mut self,
+        serial: u32,
+        params: CodecParameters,
+        time_base: TimeBase,
+        headers: usize,
+        layout: Layout,
+    ) {
         let public_index = self.streams.len();
         self.streams.push(StreamInfo {
             index: public_index as u32,
@@ -2727,7 +2740,14 @@ impl OggDemuxer {
 
     /// Per-serial state for a logical stream of public stream
     /// `public_index`; `continues`: a chained link going on with it.
-    fn insert_state(&mut self, serial: u32, public_index: usize, headers: usize, layout: Layout, continues: bool) {
+    fn insert_state(
+        &mut self,
+        serial: u32,
+        public_index: usize,
+        headers: usize,
+        layout: Layout,
+        continues: bool,
+    ) {
         self.state_by_serial.insert(
             serial,
             LogicalStream {
@@ -3258,7 +3278,9 @@ impl OggDemuxer {
                         // FFmpeg flushes its parsers at the end of the file.
                         let mut flushed = false;
                         for state in self.state_by_serial.values_mut() {
-                            let Some(frame) = state.framer.as_mut().and_then(|f| f.finish()) else { continue };
+                            let Some(frame) = state.framer.as_mut().and_then(|f| f.finish()) else {
+                                continue;
+                            };
                             let stream = &self.streams[state.public_index];
                             let mut pkt = Packet::new(stream.index, stream.time_base, frame.data);
                             pkt.pts = frame.pts;
@@ -3430,7 +3452,8 @@ impl OggDemuxer {
                 // A continuing chained link starts where the earlier link's
                 // sound ended, which is known once its BOS page is read.
                 if s.continues && !s.bos_processed {
-                    s.continue_from = Some(self.stream_end.get(&s.public_index).copied().unwrap_or(0));
+                    s.continue_from =
+                        Some(self.stream_end.get(&s.public_index).copied().unwrap_or(0));
                 }
                 s.bos_processed = true;
             }
@@ -3663,23 +3686,23 @@ impl OggDemuxer {
         let data_count = (completed.len() - header_take) as i64;
         let mut theora_frame: Option<i64> = None;
         let mut theora_page_kf: Option<i64> = None;
-        if let Some(g) = theora_gran {
-            if data_count > 0 {
-                let anchor = if page.granule_position >= 0 {
-                    g.frame_index(page.granule_position)
-                } else {
-                    None
-                };
-                theora_frame = anchor
-                    .map(|last| last - (data_count - 1))
-                    .or(stream.theora_next_frame);
-                theora_page_kf = if page.granule_position >= 0 {
-                    g.keyframe_index(page.granule_position)
-                } else {
-                    None
-                };
-                stream.theora_next_frame = theora_frame.map(|f| f + data_count);
-            }
+        if let Some(g) = theora_gran
+            && data_count > 0
+        {
+            let anchor = if page.granule_position >= 0 {
+                g.frame_index(page.granule_position)
+            } else {
+                None
+            };
+            theora_frame = anchor
+                .map(|last| last - (data_count - 1))
+                .or(stream.theora_next_frame);
+            theora_page_kf = if page.granule_position >= 0 {
+                g.keyframe_index(page.granule_position)
+            } else {
+                None
+            };
+            stream.theora_next_frame = theora_frame.map(|f| f + data_count);
         }
         // Opus timestamps and trims (`opus_trim`, from FFmpeg's oggparseopus.c).
         if opus {
@@ -3693,30 +3716,38 @@ impl OggDemuxer {
         // Vorbis timestamps (`vorbis_ts`): the block sizes and modes come
         // from the headers, once the last of them is on this page.
         if vorbis && header_take > 0 && stream.vorbis.is_none() {
-            let headers: Vec<&[u8]> =
-                stream.header_packets.iter().chain(&completed[..header_take]).map(Vec::as_slice).collect();
+            let headers: Vec<&[u8]> = stream
+                .header_packets
+                .iter()
+                .chain(&completed[..header_take])
+                .map(Vec::as_slice)
+                .collect();
             if let [id, _, setup] = headers[..] {
                 stream.vorbis = crate::vorbis_ts::VorbisTs::new(id, setup);
             }
         }
-        if vorbis && page.is_last() {
-            if let Some(timing) = stream.vorbis.as_mut() {
-                if timing.is_unanchored() {
-                    let cur_pos = self.input.stream_position()?;
-                    // Go back to where reading stood whether or not the
-                    // lookup worked; a failed seek back is an error too,
-                    // since reading on from inside the lookup window would
-                    // emit this page again.
-                    let prev = previous_granule(self.input.as_mut(), self.current_page_offset, page.serial);
-                    let restored = self.input.seek(SeekFrom::Start(cur_pos));
-                    let prev = prev?;
-                    restored?;
-                    timing.anchor_eos(prev);
-                }
-            }
+        if vorbis
+            && page.is_last()
+            && let Some(timing) = stream.vorbis.as_mut()
+            && timing.is_unanchored()
+        {
+            let cur_pos = self.input.stream_position()?;
+            // Go back to where reading stood whether or not the
+            // lookup worked; a failed seek back is an error too,
+            // since reading on from inside the lookup window would
+            // emit this page again.
+            let prev = previous_granule(self.input.as_mut(), self.current_page_offset, page.serial);
+            let restored = self.input.seek(SeekFrom::Start(cur_pos));
+            let prev = prev?;
+            restored?;
+            timing.anchor_eos(prev);
         }
         if let Some(timing) = stream.vorbis.as_mut() {
-            timing.begin_page(page.granule_position, page.is_last(), &completed[header_take..]);
+            timing.begin_page(
+                page.granule_position,
+                page.is_last(),
+                &completed[header_take..],
+            );
         }
         // VP8 (`vp8`): the page's first frame starts as many shown frames
         // before the pts its granule names as the page holds; on the
@@ -3796,7 +3827,11 @@ impl OggDemuxer {
             } else if let Layout::Timed(timed) = stream.layout {
                 // Kate / CMML: the packet ending on the page starts at the
                 // time its granule names; every packet stands alone.
-                ((is_last && page.granule_position >= 0).then(|| timed.time(page.granule_position)), true)
+                (
+                    (is_last && page.granule_position >= 0)
+                        .then(|| timed.time(page.granule_position)),
+                    true,
+                )
             } else if stream.layout == Layout::Vp8 {
                 let pts = vp8_pts;
                 vp8_pts = vp8_pts.map(|p| p.saturating_add(crate::vp8::duration(&data)));
@@ -3804,7 +3839,10 @@ impl OggDemuxer {
             } else if stream.layout == Layout::Ogm {
                 // OGM (`granule_is_start`): the granule is the start of the
                 // packet ending on the page. The keyframe bit is read below.
-                ((is_last && page.granule_position >= 0).then_some(page.granule_position), false)
+                (
+                    (is_last && page.granule_position >= 0).then_some(page.granule_position),
+                    false,
+                )
             } else {
                 // pts on the last-on-page packet carries the page's granule
                 // (Ogg's only timing signal); intermediate packets get None.
@@ -3848,8 +3886,12 @@ impl OggDemuxer {
                     page.is_last(),
                 )
             } else if let Some(timing) = stream.vorbis.as_mut() {
-                let sample_rate = self.streams[public_index].params.sample_rate.unwrap_or(48_000);
-                let (pts, padding) = timing.packet(&data, page.granule_position, page.is_last() && is_last);
+                let sample_rate = self.streams[public_index]
+                    .params
+                    .sample_rate
+                    .unwrap_or(48_000);
+                let (pts, padding) =
+                    timing.packet(&data, page.granule_position, page.is_last() && is_last);
                 let trim = padding.map(|discard| AudioTrim {
                     skip_samples: 0,
                     discard_padding: discard,
@@ -3881,7 +3923,8 @@ impl OggDemuxer {
                         pkt.pts = frame.pts;
                         pkt.dts = frame.pts;
                         pkt.duration = Some(
-                            TimeBase::new(1, i64::from(frame.sample_rate)).rescale(i64::from(frame.samples), time_base),
+                            TimeBase::new(1, i64::from(frame.sample_rate))
+                                .rescale(i64::from(frame.samples), time_base),
                         );
                         pkt.flags.keyframe = true;
                         pkt.flags.unit_boundary = is_last && k + 1 == n;
@@ -3915,7 +3958,8 @@ impl OggDemuxer {
             stream.granule_seen = page.granule_position;
             if data_count > 0 {
                 let end = page.granule_position.saturating_sub(i64::from(pre_skip));
-                self.stream_end.insert(public_index, stream.pts_offset.saturating_add(end));
+                self.stream_end
+                    .insert(public_index, stream.pts_offset.saturating_add(end));
             }
         }
         // Record this page's sequence number so the next page on this stream
@@ -3961,8 +4005,10 @@ impl OggDemuxer {
         // chained / mid-file path covers every mapping the open-time
         // `populate_metadata` does (previously only vorbis/opus/theora,
         // dropping a chained Speex or FLAC link's tags).
-        let header_packets: Option<(Layout, Vec<Vec<u8>>)> =
-            self.state_by_serial.get(&serial).map(|s| (s.layout, s.header_packets.clone()));
+        let header_packets: Option<(Layout, Vec<Vec<u8>>)> = self
+            .state_by_serial
+            .get(&serial)
+            .map(|s| (s.layout, s.header_packets.clone()));
         let Some((layout, packets)) = header_packets else {
             return;
         };
@@ -3982,7 +4028,9 @@ fn end_of_stream_serial(input: &mut dyn ReadSeek, offset: u64) -> Result<Option<
     if header[..4] != page::CAPTURE_PATTERN || header[5] & 0x04 == 0 {
         return Ok(None);
     }
-    Ok(Some(u32::from_le_bytes(header[14..18].try_into().expect("4 bytes"))))
+    Ok(Some(u32::from_le_bytes(
+        header[14..18].try_into().expect("4 bytes"),
+    )))
 }
 
 /// The granule of `serial`'s last page that ends by `offset`, searched
@@ -4010,9 +4058,13 @@ fn previous_granule(input: &mut dyn ReadSeek, offset: u64, serial: u32) -> Resul
                 continue;
             }
             let header_end = at + 27 + usize::from(header[26]);
-            let Some(lacing) = window.get(at + 27..header_end) else { continue };
+            let Some(lacing) = window.get(at + 27..header_end) else {
+                continue;
+            };
             let total = header_end + lacing.iter().map(|&n| usize::from(n)).sum::<usize>();
-            let Some(page) = window.get(at..total) else { continue };
+            let Some(page) = window.get(at..total) else {
+                continue;
+            };
             let checksum = u32::from_le_bytes(header[22..26].try_into().expect("4 bytes"));
             if crate::crc::compute_page_checksum(page) == Some(checksum) {
                 if granule > 0 {
@@ -4036,7 +4088,12 @@ fn previous_granule(input: &mut dyn ReadSeek, offset: u64, serial: u32) -> Resul
 
 /// A stream's comments: OGM's comment header, wherever it is among the
 /// headers (FFmpeg `ogm_header` type 3), else the codec's own.
-fn parse_stream_comment(codec_id: &CodecId, layout: Layout, packets: &[Vec<u8>], out: &mut Vec<(String, String)>) {
+fn parse_stream_comment(
+    codec_id: &CodecId,
+    layout: Layout,
+    packets: &[Vec<u8>],
+    out: &mut Vec<(String, String)>,
+) {
     if layout == Layout::Ogm {
         for block in packets.iter().filter_map(|p| crate::ogm::comment(p)) {
             parse_vorbis_comment(block, out);
@@ -4749,7 +4806,9 @@ fn parse_flac_id(p: &mut CodecParameters, packet: &[u8]) -> Result<()> {
 fn build_codec_private(codec_id: &CodecId, packets: &[Vec<u8>]) -> Vec<u8> {
     match codec_id.as_str() {
         "vorbis" if packets.len() == 3 => xiph_lace_three(packets),
-        "theora" if packets.len() == 3 => length_prefixed(packets).unwrap_or_else(|| xiph_lace_three(packets)),
+        "theora" if packets.len() == 3 => {
+            length_prefixed(packets).unwrap_or_else(|| xiph_lace_three(packets))
+        }
         "opus" => packets.first().cloned().unwrap_or_default(),
         _ => packets.iter().flatten().copied().collect(),
     }
