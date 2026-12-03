@@ -120,6 +120,7 @@ mod ogm;
 mod opus_trim;
 pub mod page;
 pub mod skeleton;
+mod source;
 pub mod theora;
 mod timed_text;
 pub mod validate;
